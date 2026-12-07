@@ -44,7 +44,7 @@ Tested on onnxruntime 1.20.1 (what meikipop pins on Windows) and 1.29.
 - Packaged (PyInstaller) builds list providers in the `.spec` files: add this package's files there.
 - Threads: `THREADS` at the top of `provider.py` (up to 4).
 
-## Files and licences
+## Files and licenses
 
 | file                       | origin                                                                                                     |
 |----------------------------|------------------------------------------------------------------------------------------------------------|
