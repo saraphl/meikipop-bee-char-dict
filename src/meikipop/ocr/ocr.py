@@ -11,6 +11,7 @@ from typing import Dict, Type, Optional
 from meikipop.config.config import config
 from meikipop.ocr.interface import OcrProvider
 from meikipop.ocr.providers.glensv2 import GoogleLensOcrV2
+from meikipop.utils.memory import MemoryTrimmer
 
 logger = logging.getLogger(__name__)  # Get the logger
 
@@ -20,6 +21,7 @@ class OcrProcessor(threading.Thread):
         self.shared_state = shared_state
         self.screen_manager = screen_manager
         self.ocr_backend: Optional[OcrProvider] = None
+        self.memory_trimmer = MemoryTrimmer()
 
         self.available_providers = self._discover_providers()
         if not self.available_providers:
@@ -44,6 +46,7 @@ class OcrProcessor(threading.Thread):
                 # todo keep last ocr result?
 
                 self.shared_state.hit_scan_queue.put(ocr_result)
+                self.memory_trimmer.maybe_trim()
             except:
                 logger.exception("An unexpected error occurred in the ocr loop. Continuing...")
             finally:

@@ -127,6 +127,7 @@ class AnkiDeck:
                 self._reload_event.clear()
             try:
                 self._load()
+                warned = False  # warn again if Anki goes away later
                 continue
             except AnkiUnreachable as e:
                 if not warned:

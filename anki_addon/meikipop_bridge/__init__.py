@@ -11,7 +11,8 @@ from aqt import gui_hooks, mw
 from aqt.operations import CollectionOp
 
 DEFAULT_PORT = 8766
-MAIN_THREAD_TIMEOUT_SECONDS = 5  # keep below meikipop's request timeout
+MAIN_THREAD_TIMEOUT_SECONDS = 5  # both together below meikipop's request timeout
+OP_TIMEOUT_SECONDS = 4  # extra wait once the edit has started, since it can't be called off anymore
 MAX_BODY_BYTES = 1024
 
 _server = None
@@ -51,15 +52,17 @@ def promote(col, card_id: int) -> _Result:
 
 def _promote_on_main(card_id: int) -> dict:
     # runs as a CollectionOp on Anki's main thread, so undo and open screens are updated as for any other edit
-    done, abandoned, reply = threading.Event(), threading.Event(), {}
+    done, reply, lock, state = threading.Event(), {}, threading.Lock(), {'started': False, 'abandoned': False}
 
     def finish(body: dict):
         reply.update(body)
         done.set()
 
     def start():
-        if abandoned.is_set():  # meikipop already gave up on this request
-            return
+        with lock:
+            if state['abandoned']:  # meikipop already gave up on this request
+                return
+            state['started'] = True
         if not mw.col:
             return finish({'error': 'no collection open'})
         try:
@@ -73,8 +76,13 @@ def _promote_on_main(card_id: int) -> dict:
     mw.taskman.run_on_main(start)
     if done.wait(MAIN_THREAD_TIMEOUT_SECONDS):
         return reply
-    abandoned.set()
-    return {'error': "Anki's main thread is busy"}
+    with lock:
+        state['abandoned'] = not state['started']
+    if state['abandoned']:
+        return {'error': "Anki's main thread is busy"}
+    if done.wait(OP_TIMEOUT_SECONDS):
+        return reply
+    return {'error': 'Anki is taking too long, the card may still be moved'}
 
 
 class _Handler(BaseHTTPRequestHandler):

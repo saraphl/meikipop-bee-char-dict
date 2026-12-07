@@ -146,6 +146,10 @@ class ScreenManager(threading.Thread):
         if not info:
             return False
         self._bind_window(info)
+        caption = info.get('caption', '')
+        if caption and caption != config.scan_window_caption:  # matched by class alone, the title changed
+            config.scan_window_caption = caption
+            config.save()
         return True
 
     def _find_saved_window(self):

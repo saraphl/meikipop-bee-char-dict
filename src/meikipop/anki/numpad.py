@@ -37,20 +37,26 @@ class NumpadListener(threading.Thread):
 
         def rescan():
             # picks up keyboards plugged in or re-enumerated (e.g. after suspend) since the last scan
-            paths = set(evdev.list_devices())
-            ignored_paths.intersection_update(paths)
-            registered = {key.fileobj.path for key in selector.get_map().values()}
-            for path in paths - registered - ignored_paths:
-                try:
-                    device = evdev.InputDevice(path)
-                except OSError:
-                    continue
-                if ecodes.KEY_KP1 in device.capabilities().get(ecodes.EV_KEY, []):
-                    selector.register(device, selectors.EVENT_READ)
-                    logger.debug(f"Anki: Listening for numpad keys on '{device.name}'.")
-                else:
-                    ignored_paths.add(path)
+            try:
+                paths = set(evdev.list_devices())
+                ignored_paths.intersection_update(paths)
+                registered = {key.fileobj.path for key in selector.get_map().values()}
+                for path in paths - registered - ignored_paths:
+                    try:
+                        device = evdev.InputDevice(path)
+                    except OSError:
+                        continue
+                    try:
+                        if ecodes.KEY_KP1 in device.capabilities().get(ecodes.EV_KEY, []):
+                            selector.register(device, selectors.EVENT_READ)
+                            logger.debug(f"Anki: Listening for numpad keys on '{device.name}'.")
+                            continue
+                        ignored_paths.add(path)
+                    except (OSError, ValueError, KeyError):  # unplugged meanwhile, retried on the next rescan
+                        pass
                     device.close()
+            except Exception:
+                logger.exception("Anki: Error while looking for keyboards with a numpad.")
 
         rescan()
         if not selector.get_map():
