@@ -40,6 +40,8 @@ THEMES = {
 
 
 class SettingsDialog(QDialog):
+    SAME_FONT_LABEL = "(Same as Font Family)"
+
     def __init__(self, ocr_processor: OcrProcessor, popup_window: Popup, input_loop: InputLoop, lookup: Lookup,
                  tray_icon, parent=None):
         super().__init__(parent)
@@ -298,7 +300,6 @@ class SettingsDialog(QDialog):
         self.form_layouts.append(typo_layout)
 
         self.font_family_combo = QFontComboBox()
-        self.font_family_combo.setWritingSystem(QFontDatabase.WritingSystem.Japanese)
         self._set_expanding(self.font_family_combo)
         default_font_name = self.font().family()
         if self.font_family_combo.findText(default_font_name) == -1:
@@ -310,6 +311,18 @@ class SettingsDialog(QDialog):
         else:
             self.font_family_combo.setCurrentText(default_font_name)
         typo_layout.addRow("Font Family:", self.font_family_combo)
+
+        # optional font for Japanese glyphs; empty means the main font handles them too
+        self.font_family_ja_combo = QFontComboBox()
+        self.font_family_ja_combo.setWritingSystem(QFontDatabase.WritingSystem.Japanese)
+        self.font_family_ja_combo.setEditable(False)  # only listed fonts, since the text is saved as is
+        self._set_expanding(self.font_family_ja_combo)
+        self.font_family_ja_combo.insertItem(0, self.SAME_FONT_LABEL)
+        ja_font = config.font_family_japanese
+        if ja_font and self.font_family_ja_combo.findText(ja_font) == -1:
+            self.font_family_ja_combo.insertItem(1, ja_font)  # keep a saved font the filtered list doesn't show
+        self.font_family_ja_combo.setCurrentIndex(max(self.font_family_ja_combo.findText(ja_font), 0) if ja_font else 0)
+        typo_layout.addRow("Font Family (Japanese):", self.font_family_ja_combo)
 
         self.font_size_header_spin = QSpinBox()
         self.font_size_header_spin.setRange(8, 72)
@@ -477,6 +490,8 @@ class SettingsDialog(QDialog):
         config.theme_name = self.theme_combo.currentText()
         config.background_opacity = self.opacity_slider.value()
         config.font_family = self.font_family_combo.currentFont().family()
+        ja_font = self.font_family_ja_combo.currentText()
+        config.font_family_japanese = '' if ja_font == self.SAME_FONT_LABEL else ja_font
         config.font_size_header = self.font_size_header_spin.value()
         config.font_size_definitions = self.font_size_def_spin.value()
         config.save()

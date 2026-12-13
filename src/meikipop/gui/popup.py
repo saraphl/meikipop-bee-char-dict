@@ -1,5 +1,6 @@
 # meikipop/gui/popup.py
 import logging
+import re
 import threading
 from typing import List, Optional
 
@@ -21,6 +22,19 @@ if IS_MACOS:
         Quartz = None
 
 logger = logging.getLogger(__name__)
+
+# kana, kanji, radicals, CJK punctuation and full/half-width forms; HTML tags are matched to be skipped
+_JAPANESE_RUN_RE = re.compile(r'(<[^>]*>)|([\u2E80-\u2FFF\u3000-\u30FF\u31C0-\u31FF\u3200-\u4DBF\u4E00-\u9FFF'
+                             r'\uF900-\uFAFF\uFF00-\uFFEF\U00020000-\U0003134F]+)')
+
+
+def apply_japanese_font(html: str) -> str:
+    """Wraps runs of Japanese text in the configured Japanese font, if any."""
+    family = config.font_family_japanese.replace("'", "").replace('"', '')
+    if not family:
+        return html
+    return _JAPANESE_RUN_RE.sub(
+        lambda m: m.group(1) or f"<span style=\"font-family:'{family}'\">{m.group(2)}</span>", html)
 
 ANKI_LABELS = {STATE_NEW: "new", STATE_PRIORITIZED: "new ✓", STATE_SUSPENDED: "suspended"}
 
@@ -329,7 +343,7 @@ class Popup(QWidget):
         optimal_content_width = self.max_content_width * min(1.0, max_ratio)
         optimal_content_width = max(optimal_content_width, 200)
 
-        full_html = "".join(all_html_parts)
+        full_html = apply_japanese_font("".join(all_html_parts))
         self.probe_label.setText(full_html)
 
         final_height = self.probe_label.heightForWidth(int(optimal_content_width))
@@ -464,6 +478,7 @@ class Popup(QWidget):
     def reapply_settings(self):
         logger.debug("Popup: Re-applying settings and triggering font recalibration.")
         self._apply_frame_stylesheet()
+        self._last_latest_data = None  # re-render the shown popup with the new settings
         # By setting is_calibrated to False, the main loop will automatically
         # run _calibrate_empirically() again with the new font settings.
         self.is_calibrated = False

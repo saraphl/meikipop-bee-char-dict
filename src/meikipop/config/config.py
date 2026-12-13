@@ -46,6 +46,7 @@ class Config:
         'Theme': {
             'theme_name': 'Nazeka',
             'font_family': '',
+            'font_family_japanese': '',
             'font_size_definitions': 14,
             'font_size_header': 18,
             'compact_mode': True,
