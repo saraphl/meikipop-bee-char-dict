@@ -76,6 +76,8 @@ class ScreenManager(threading.Thread):
                 # query KWin outside screen_lock, since show_popup blocks the GUI thread on it
                 if self.window_uuid and not self.update_window_geometry():
                     logger.debug("Bound window is minimized or off-screen, skipping screenshot")
+                    self.shared_state.hit_scan_queue.put(None)  # its text isn't on screen anymore
+                    self.force_screenshot_trigger()  # scan again once it's back, even if nothing changed
                     self._sleep_and_handle_loop_exit(1)
                     continue
 

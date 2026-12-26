@@ -15,6 +15,7 @@ from meikipop.dictionary.lookup import kata_to_hira
 logger = logging.getLogger(__name__)
 
 RETRY_INTERVAL_SECONDS = 10
+LOAD_TIMEOUT_SECONDS = 60  # loading all notes of a large deck can take a while
 BRIDGE_TIMEOUT_SECONDS = 10  # longer than the add-on's own wait for Anki's main thread
 TAG_REGEX = re.compile(r'<[^>]+>')
 FURIGANA_REGEX = re.compile(r'\[[^\]]*\]')
@@ -30,6 +31,10 @@ class AnkiError(Exception):
 
 
 class AnkiUnreachable(AnkiError):
+    pass
+
+
+class AnkiNotConfigured(AnkiError):
     pass
 
 
@@ -87,7 +92,7 @@ class AnkiDeck:
 
     def _request(self, action: str, **params):
         payload = self._post_json(config.anki_connect_url, {'action': action, 'version': 6, 'params': params},
-                                  'AnkiConnect', timeout=5)
+                                  'AnkiConnect', timeout=LOAD_TIMEOUT_SECONDS)
         if payload.get('error'):
             raise AnkiError(f"AnkiConnect '{action}' failed: {payload['error']}")
         return payload.get('result')
@@ -109,15 +114,13 @@ class AnkiDeck:
                 self._loader.start()
 
     def reapply_settings(self):
-        if config.anki_enabled:
-            self.start()
-        else:
-            with self._lock:
-                self._index, self._to_index, self._prioritized, self._suspended = {}, {}, set(), set()
-                self.version += 1
+        with self._lock:  # also when enabled, so the previous deck isn't used if the new one can't be loaded
+            self._index, self._to_index, self._prioritized, self._suspended = {}, {}, set(), set()
+            self.version += 1
+        self.start()
 
     def _load_loop(self):
-        warned = False
+        warned = None  # the kind of error already warned about
         while True:
             with self._lock:
                 # exit only when no reload was requested since the last load
@@ -127,15 +130,15 @@ class AnkiDeck:
                 self._reload_event.clear()
             try:
                 self._load()
-                warned = False  # warn again if Anki goes away later
+                warned = None  # warn again if Anki goes away later
                 continue
-            except AnkiUnreachable as e:
-                if not warned:
+            except AnkiNotConfigured as e:
+                logger.error(f"Anki: Could not load the deck: {e}")
+                continue
+            except AnkiError as e:  # also error replies, since AnkiConnect sends them until the collection is open
+                if warned is not type(e):
                     logger.warning(f"Anki: {e}. Retrying every {RETRY_INTERVAL_SECONDS}s in the background.")
-                    warned = True
-            except AnkiError as e:
-                logger.error(f"Anki: Could not load deck '{config.anki_deck}': {e}")
-                continue
+                    warned = type(e)
             except Exception:
                 logger.exception("Anki: Unexpected error while loading the deck.")
                 continue
@@ -145,7 +148,7 @@ class AnkiDeck:
 
     def _load(self):
         if not config.anki_deck:
-            raise AnkiError("no deck configured")
+            raise AnkiNotConfigured("no deck configured")
         deck = f'"deck:{_escape_search(config.anki_deck)}"'
         deck_query = f'{deck} -is:suspended is:new'
         word_fields = [f.strip() for f in config.anki_word_fields.split(',') if f.strip()]
@@ -176,6 +179,8 @@ class AnkiDeck:
                     to_index.setdefault(_key(word[:-1], word_reading[:-1]), card_ids[0])
 
         with self._lock:
+            if self._reload_event.is_set() or not config.anki_enabled:  # settings changed meanwhile
+                return
             self._index, self._to_index, self._prioritized, self._suspended = index, to_index, prioritized, suspended
             self.version += 1
         if not index:

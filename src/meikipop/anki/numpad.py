@@ -1,5 +1,6 @@
 # meikipop/anki/numpad.py
 import logging
+import os
 import selectors
 import threading
 
@@ -12,7 +13,7 @@ RESCAN_INTERVAL_SECONDS = 5
 
 class NumpadListener(threading.Thread):
     """
-    Reports numpad digit presses (1-9, 0 as 10) from evdev devices, regardless of the focused window.
+    Reports numpad digit presses (1-9, 0 as 10) from evdev devices while Num Lock is on, regardless of the focused window.
     Doesn't grab the devices, so the keys still reach the focused app. Requires read access to /dev/input.
     """
 
@@ -33,15 +34,38 @@ class NumpadListener(threading.Thread):
 
         digit_codes = {getattr(ecodes, f'KEY_KP{n}'): (n or 10) for n in range(10)}
         selector = selectors.DefaultSelector()
-        ignored_paths = set()  # readable devices without a numpad, e.g. mice
+        ignored_nodes = set()  # readable devices without a numpad, e.g. mice
+
+        def node_of(path):
+            # a reconnected device can get the path of another one, but its node is new
+            stat = os.stat(path)
+            return path, stat.st_ino, stat.st_ctime_ns
+
+        def is_num_lock_off():
+            # the desktop keeps the LEDs of all keyboards in sync; without any such LED the state is unknown
+            states = []
+            for key in list(selector.get_map().values()):
+                try:
+                    if ecodes.LED_NUML in key.fileobj.capabilities().get(ecodes.EV_LED, []):
+                        states.append(ecodes.LED_NUML in key.fileobj.leds())
+                except OSError:  # unplugged meanwhile
+                    pass
+            return bool(states) and not any(states)
 
         def rescan():
             # picks up keyboards plugged in or re-enumerated (e.g. after suspend) since the last scan
             try:
-                paths = set(evdev.list_devices())
-                ignored_paths.intersection_update(paths)
+                nodes = {}
+                for path in evdev.list_devices():
+                    try:
+                        nodes[path] = node_of(path)
+                    except OSError:  # unplugged meanwhile
+                        pass
+                ignored_nodes.intersection_update(nodes.values())
                 registered = {key.fileobj.path for key in selector.get_map().values()}
-                for path in paths - registered - ignored_paths:
+                for path, node in nodes.items():
+                    if path in registered or node in ignored_nodes:
+                        continue
                     try:
                         device = evdev.InputDevice(path)
                     except OSError:
@@ -51,7 +75,7 @@ class NumpadListener(threading.Thread):
                             selector.register(device, selectors.EVENT_READ)
                             logger.debug(f"Anki: Listening for numpad keys on '{device.name}'.")
                             continue
-                        ignored_paths.add(path)
+                        ignored_nodes.add(node)
                     except (OSError, ValueError, KeyError):  # unplugged meanwhile, retried on the next rescan
                         pass
                     device.close()
@@ -73,7 +97,8 @@ class NumpadListener(threading.Thread):
                 try:
                     for event in device.read():
                         if event.type == ecodes.EV_KEY and event.value == 1 and event.code in digit_codes:
-                            self.on_digit(digit_codes[event.code])
+                            if not is_num_lock_off():  # the keys act as arrows, Home, End, etc. otherwise
+                                self.on_digit(digit_codes[event.code])
                 except BlockingIOError:
                     continue
                 except OSError:  # device unplugged
