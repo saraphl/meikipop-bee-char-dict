@@ -58,7 +58,8 @@ def main() -> None:
     deps = [
         dep
         for dep in tomllib.loads(PROJECT_PATH.read_text())["project"]["dependencies"]
-        if not dep.startswith("pynput")
+        # evdev has no wheels and is resolved below, pygobject is built by manifest.yml
+        if not dep.startswith(("pynput", "evdev", "pygobject"))
     ]
     resolved_packages = [
         *run_resolve(deps, ["--only-binary=:all:", *platform_args]),

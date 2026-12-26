@@ -93,6 +93,8 @@ def run_gui():
     shared_state.hit_scan_queue.trigger()
     shared_state.lookup_queue.put(None)
 
+    tray_icon.hide()  # Windows would keep showing it otherwise, since the exit below skips Qt's cleanup
+
     # skip interpreter teardown: freeing the dictionary takes seconds and native threads
     # (e.g. the Wayland screencast) can call into half-finalized modules and segfault
     logging.shutdown()

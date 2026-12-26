@@ -42,6 +42,9 @@ URLS = {
     'bee_char':  'https://characterdictionary.tokyo/api/yomitan-dict?vndb_user=u123456&honorifics=false&image=false&description=false&traits=false&seiyuu=false'
 }
 
+# First bytes of the compressed sources, so an error page sent as a normal response isn't taken for one
+SIGNATURES = {'jmdict_e': b'\x1f\x8b', 'kanjidic': b'\x1f\x8b', 'bee_char': b'PK'}
+
 XML_LANG      = '{http://www.w3.org/XML/1998/namespace}lang'
 PRIORITY_TAGS = {"news1", "news2", "ichi1", "ichi2", "spec1", "spec2", "gai1", "gai2"}
 
@@ -129,6 +132,8 @@ def load_or_download(key: str, max_age_hours: float = 24) -> bytes:
     try:
         response = requests.get(url, timeout=120)
         response.raise_for_status()
+        if not response.content.startswith(SIGNATURES.get(key, b'')):
+            raise requests.RequestException("unexpected file format")
     except requests.RequestException as e:
         if not os.path.exists(path):
             raise

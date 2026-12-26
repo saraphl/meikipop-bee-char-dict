@@ -23,6 +23,8 @@ JAPANESE_SEPARATORS = {
 TO_ASCII = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)}
 TO_FULLWIDTH = {c: c + 0xFEE0 for c in range(0x21, 0x7F)}
 MIDDLE_DOTS = str.maketrans("･·", "・・")
+# JMDict classes that the deconjugator rules only know under their regular counterpart (面する, くれる)
+POS_ALIASES = {'vs-s': 'vs-i', 'v1-s': 'v1'}
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +163,7 @@ class Lookup(threading.Thread):
                         required_pos = form.tags[-1]
                         entry_senses = self.dictionary.entries.get(entry_id, [])
                         all_pos = {p for s in entry_senses for p in s['pos']}
-                        if required_pos not in all_pos:
+                        if required_pos not in all_pos | {POS_ALIASES.get(p) for p in all_pos}:
                             logger.debug(
                                 f"Pruning id={entry_id} ({written}): "
                                 f"required POS '{required_pos}' not in {all_pos}"
